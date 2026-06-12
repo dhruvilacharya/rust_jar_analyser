@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Classy Dependency Auditor</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Classy Dependency Auditor</h1>
+      <p id="source-label">Loading graph...</p>
+    </header>
+    <main>
+      <section id="graph-panel">
+        <div id="cy"></div>
+      </section>
+      <aside id="sidebar">
+        <section class="panel">
+          <h2>Legend</h2>
+          <ul id="legend">
+            <li><span class="swatch invoke"></span> Invoke</li>
+            <li><span class="swatch extends"></span> Extends</li>
+            <li><span class="swatch implements"></span> Implements</li>
+            <li><span class="swatch external"></span> External class</li>
+            <li><span class="swatch cycle"></span> Circular dependency</li>
+          </ul>
+        </section>
+        <section class="panel">
+          <h2>Circular Dependencies</h2>
+          <ul id="cycle-list"></ul>
+        </section>
+        <section class="panel">
+          <h2>Selected Class</h2>
+          <div id="node-details">Click a node to inspect dependencies.</div>
+        </section>
+      </aside>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>

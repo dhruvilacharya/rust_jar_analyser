@@ -1,10 +1,32 @@
 use byteorder::{BigEndian, ReadBytesExt};
+use std::collections::HashSet;
 use std::fmt::{Display, Formatter};
 use std::fs::File;
 use std::io::prelude::*;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
+
+pub mod audit_server;
+pub mod bytecode;
+pub mod callgraph;
+pub mod dead_code;
+pub mod dependency;
+pub mod jar_diff;
+
+pub use callgraph::MethodKey;
+pub use dead_code::{
+    analyze_class_file, analyze_jar, decompile_class_with_dead_code, decompile_jar_with_dead_code,
+    write_dead_code_report, DeadCodeResult, EntryPointConfig, ReportFormat,
+};
+pub use dependency::{
+    analyze_class_dependencies, analyze_input_dependencies, analyze_jar_dependencies,
+    ClassDependencyEdge, ClassDependencyResult, DependencyKind,
+};
+pub use jar_diff::{
+    diff_jars, load_jar_classes, write_jar_diff_report, ClassDiff, FieldChange, FieldKey,
+    JarDiffFormat, JarDiffResult, MethodChange,
+};
 
 pub const ACC_PUBLIC: u16 = 0x0001;
 pub const ACC_PRIVATE: u16 = 0x0002;
@@ -50,6 +72,14 @@ pub fn decompile_jar(
 }
 
 pub fn write(class: &ClassFile, path: &PathBuf) -> io::Result<()> {
+    write_analyzed(class, path, None)
+}
+
+pub fn write_analyzed(
+    class: &ClassFile,
+    path: &PathBuf,
+    dead_methods: Option<&HashSet<MethodKey>>,
+) -> io::Result<()> {
     let mut f = File::create(path)?;
 
     match &class.constant_pool[class.this_class as usize - 1] {
@@ -70,15 +100,12 @@ pub fn write(class: &ClassFile, path: &PathBuf) -> io::Result<()> {
     }
 
     for m in &class.method_info {
-        // for a in &m.attributes {
-        //     match a {
-        //         Attribute::Signature(i) => {
-        //             let sig = class.get_constant_utf8(m.name_index)?;
-        //             writeln!(f, "  // Signature: {sig}")?;
-        //         }
-        //         _ => {}
-        //     }
-        // }
+        let method_key = class.method_key(m)?;
+        if let Some(dead) = dead_methods {
+            if dead.contains(&method_key) {
+                writeln!(f, "  // DEAD: not reachable from entry points")?;
+            }
+        }
 
         let method_name = class.get_constant_utf8(m.name_index)?;
         let method_type = class.get_constant_utf8(m.descriptor_index)?;
@@ -371,6 +398,89 @@ impl ClassFile {
         match &self.constant_pool[i as usize - 1] {
             Constant::Utf8(str) => Ok(str),
             _ => Err(io::Error::new(ErrorKind::InvalidData, "not utf8")),
+        }
+    }
+
+    pub fn class_internal_name(&self) -> io::Result<String> {
+        match &self.constant_pool[self.this_class as usize - 1] {
+            Constant::ClassInfo { name_index } => {
+                Ok(self.get_constant_utf8(*name_index)?.to_owned())
+            }
+            _ => Err(io::Error::new(ErrorKind::InvalidData, "this_class corrupt")),
+        }
+    }
+
+    pub fn resolve_class_ref(&self, index: u16) -> io::Result<Option<String>> {
+        if index == 0 {
+            return Ok(None);
+        }
+        match &self.constant_pool[index as usize - 1] {
+            Constant::ClassInfo { name_index } => {
+                Ok(Some(self.get_constant_utf8(*name_index)?.to_owned()))
+            }
+            _ => Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "expected ClassInfo constant",
+            )),
+        }
+    }
+
+    pub fn method_key(&self, method: &MethodInfo) -> io::Result<MethodKey> {
+        Ok(MethodKey {
+            class_name: self.class_internal_name()?,
+            name: self.get_constant_utf8(method.name_index)?.to_owned(),
+            descriptor: self.get_constant_utf8(method.descriptor_index)?.to_owned(),
+        })
+    }
+
+    pub fn resolve_name_and_type(
+        &self,
+        name_and_type_index: u16,
+        class_name: String,
+    ) -> io::Result<MethodKey> {
+        match &self.constant_pool[name_and_type_index as usize - 1] {
+            Constant::NameAndType {
+                name_index,
+                descriptor_index,
+            } => Ok(MethodKey {
+                class_name,
+                name: self.get_constant_utf8(*name_index)?.to_owned(),
+                descriptor: self.get_constant_utf8(*descriptor_index)?.to_owned(),
+            }),
+            _ => Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "expected NameAndType constant",
+            )),
+        }
+    }
+
+    pub fn resolve_method_ref(&self, index: u16) -> io::Result<MethodKey> {
+        match &self.constant_pool[index as usize - 1] {
+            Constant::MethodRef {
+                class_index,
+                name_and_type_index,
+            }
+            | Constant::InterfaceRef {
+                class_index,
+                name_and_type_index,
+            } => {
+                let class_name = match &self.constant_pool[*class_index as usize - 1] {
+                    Constant::ClassInfo { name_index } => {
+                        self.get_constant_utf8(*name_index)?.to_owned()
+                    }
+                    _ => {
+                        return Err(io::Error::new(
+                            ErrorKind::InvalidData,
+                            "expected ClassInfo in method ref",
+                        ));
+                    }
+                };
+                self.resolve_name_and_type(*name_and_type_index, class_name)
+            }
+            _ => Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "expected MethodRef or InterfaceRef",
+            )),
         }
     }
 }

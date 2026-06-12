@@ -13,7 +13,11 @@ edition = "2021"
 byteorder = "1.4.3"
 glob = "0.3.1"
 regex = "1.8.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
 structopt = "0.3.26"
+tiny_http = "0.12"
+webbrowser = "1.0"
 zip = "0.6.5"
 
 [dev-dependencies]
@@ -26,3 +30,15 @@ path = "src/bin/classy.rs"
 [[test]]
 name = "integration_tests"
 path = "tests/integration-tests.rs"
+
+[[test]]
+name = "dead_code_tests"
+path = "tests/dead_code_tests.rs"
+
+[[test]]
+name = "jar_diff_tests"
+path = "tests/jar_diff_tests.rs"
+
+[[test]]
+name = "dependency_tests"
+path = "tests/dependency_tests.rs"
